@@ -96,7 +96,9 @@
     filter:drop-shadow(0 30px 60px rgba(0,0,0,0.55)) drop-shadow(0 4px 14px rgba(0,0,0,0.4));
     transition:transform .75s cubic-bezier(.25,.75,.25,1);
   }
-  #book{ touch-action:none; }
+  /* 넘길 때 접힌 종이 끝이 책 밖(아래 안내 문구·쪽 번호 자리)으로 삐져나오지 않게 책 테두리에서 자른다 */
+  /* (아이폰 사파리는 3D 변형된 쪽을 overflow만으로 못 자를 때가 있어 clip-path도 같이 쓴다) */
+  #book{ touch-action:none; overflow:hidden; -webkit-clip-path:inset(0); clip-path:inset(0); }
 
   .pg{
     width:var(--pw); height:var(--ph);
