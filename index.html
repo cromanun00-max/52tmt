@@ -15,13 +15,20 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#1c1815">
+<script>
+  // 처음 방문(헌사 인트로가 나올 때)은 로딩 화면부터 흰 바탕으로 시작한다
+  try{
+    if (!localStorage.getItem('gyeam.seenIntro') && !/p=\d/.test(location.hash) &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('first');
+  }catch(e){}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231c1815'/%3E%3Ctext x='16' y='27' font-size='26' text-anchor='middle' fill='%23ffc882' font-family='serif'%3E*%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&family=Cormorant+Garamond:ital@0;1&display=swap" rel="stylesheet">
 <link rel="preload" href="fonts/maruburi-regular.woff2" as="font" type="font/woff2" crossorigin>
 <script src="vendor/page-flip.browser.js?v=3"></script>
-<script src="story.js?v=4"></script>
+<script src="story.js?v=5"></script>
 <style>
   @font-face{ font-family:'MaruBuri'; src:url('fonts/maruburi-regular.woff2') format('woff2'); font-weight:400; font-display:block; }
   @font-face{ font-family:'MaruBuri'; src:url('fonts/maruburi-semibold.woff2') format('woff2'); font-weight:600; font-display:block; }
@@ -54,7 +61,7 @@
   button{ font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
   #svh{ position:fixed; top:0; left:0; width:1px; height:100vh; height:100svh; visibility:hidden; pointer-events:none; }
 
-  .stage{ position:fixed; inset:0; }
+  .stage{ position:fixed; inset:0; touch-action:none; cursor:pointer; }
 
   /* 위쪽 제목·목차 버튼 */
   .title{
@@ -213,23 +220,31 @@
   .loader.hide{ opacity:0; pointer-events:none; }
   .loader-dot{ width:6px; height:6px; border-radius:50%; background:var(--amber); animation:pulse 1.4s ease-in-out infinite; }
   @keyframes pulse{ 0%,100%{ opacity:.25; transform:scale(.85); } 50%{ opacity:1; transform:scale(1.1); } }
+  /* 헌사 인트로 — 흰 바탕에 검은 글씨. 흰 화면이 걷히면 어두운 방에 책이 놓여 있다 */
   .intro{
-    position:fixed; inset:0; z-index:40; display:flex; align-items:center; justify-content:center;
-    pointer-events:none; opacity:0; transition:opacity 1.2s ease;
-    font-family:'MaruBuri', serif; font-size:15px; letter-spacing:.12em; color:var(--ink);
+    position:fixed; inset:0; z-index:60; display:none;
+    align-items:center; justify-content:center;
+    background:#fff; color:#262220;
+    font-family:'MaruBuri', serif; font-size:15px; letter-spacing:.12em;
+    transition:opacity .9s ease;
   }
-  .intro.show{ opacity:1; pointer-events:auto; cursor:pointer; }
-  .intro.out{ opacity:0; transition-duration:.9s; }
+  .first .intro{ display:flex; }
+  .intro .loader-dot{ position:absolute; background:rgba(38,34,32,0.4); }
+  .intro-text{ margin:0; padding:0 24px; text-align:center; line-height:1.8; opacity:0; transition:opacity 1.2s ease; }
+  .intro.show{ cursor:pointer; }
+  .intro.show .loader-dot{ display:none; }
+  .intro.show .intro-text{ opacity:1; }
+  .intro.out{ opacity:0; pointer-events:none; }
 
   @media (prefers-reduced-motion: reduce){
-    .title,.book-area,.hint,.counter,.loader,.intro,.book-wrap,.resume{ transition:none !important; }
+    .title,.book-area,.hint,.counter,.loader,.intro,.intro-text,.book-wrap,.resume{ transition:none !important; }
   }
 </style>
 </head>
 <body>
 <div id="svh"></div>
 <div class="loader" id="loader"><div class="loader-dot"></div></div>
-<div class="intro" id="intro"></div>
+<div class="intro" id="intro"><div class="loader-dot"></div><p class="intro-text" id="introText"></p></div>
 
 <div class="stage" id="stage">
   <div class="title" id="title">좋은 예감<span class="amp">&amp;</span>어떤 밤</div>
@@ -249,7 +264,7 @@
   </button>
 
   <div class="counter" id="counter"></div>
-  <div class="hint" id="hint">페이지를 넘겨보세요</div>
+  <div class="hint" id="hint">오른쪽을 누르면 다음 쪽, 왼쪽은 앞 쪽</div>
   <button class="resume" id="resume"></button>
 </div>
 
@@ -501,7 +516,12 @@
   let L = null, book = null, flip = null;
 
   function build(layout, at){
-    if (flip){ try{ flip.destroy(); }catch(e){} flip = null; }
+    if (flip){
+      const old = flip; flip = null;
+      try{ old.ui.removeHandlers(); }catch(e){}      // useMouseEvents:false면 destroy가 화면 크기 감시를 안 지운다
+      try{ old.render.render = () => {}; }catch(e){} // 지운 책의 그리기 반복도 멈춘다
+      try{ old.destroy(); }catch(e){}
+    }
     L = layout;
     applyVars(L);
     book = paginate(L);
@@ -519,9 +539,10 @@
       minWidth: L.pw, maxWidth: L.pw, minHeight: L.ph, maxHeight: L.ph,
       showCover: true, usePortrait: true, autoSize: true,
       drawShadow: true, maxShadowOpacity: 0.45,
-      flippingTime: 800, startPage: start,
-      mobileScrollSupport: false, swipeDistance: 24,
-      showPageCorners: true,
+      flippingTime: L.spread ? 700 : 480, startPage: start,
+      // 라이브러리 자체 터치 처리는 끈다: 짧은 톡(0.25초 미만)을 무시하고, 천천히 밀면
+      // 모서리를 잡아끄는 동작이 되어 휴대폰에서 어색했다. 톡·밀기는 아래 8번에서 직접 처리한다.
+      useMouseEvents: false, showPageCorners: false,
     });
     flip.loadFromHTML(book.pages.map((p) => p.el));
     flip.on('flip', () => { afterMove(); });
@@ -617,17 +638,17 @@
   function syncSound(){ const b = $('soundBtn'); b.textContent = soundOn ? '켜짐' : '꺼짐'; b.classList.toggle('on', soundOn); }
   $('soundBtn').addEventListener('click', () => { soundOn = !soundOn; store.set('sound', soundOn); syncSound(); if (soundOn) playFlip(); });
   syncSound();
-  // 브라우저는 사람이 화면을 건드린 뒤에만 소리를 허락한다: 첫 터치·키 입력 때 오디오를 깨운다
+  // 브라우저는 사람이 화면을 건드린 뒤에만 소리를 허락한다. 휴대폰은 손을 뗄 때(터치 끝)가
+  // 그 순간이라, 손을 떼거나 키를 누를 때 오디오를 깨운다. 실제로 켜질 때까지 계속 시도한다.
+  const UNLOCK = ['pointerup', 'touchend', 'keydown'];
   function unlockAudio(){
     try{
       actx = actx || new (window.AudioContext || window.webkitAudioContext)();
       if (actx.state === 'suspended') actx.resume();
     }catch(e){}
-    window.removeEventListener('pointerdown', unlockAudio, true);
-    window.removeEventListener('keydown', unlockAudio, true);
+    if (actx && actx.state === 'running') UNLOCK.forEach((t) => window.removeEventListener(t, unlockAudio, true));
   }
-  window.addEventListener('pointerdown', unlockAudio, true);
-  window.addEventListener('keydown', unlockAudio, true);
+  UNLOCK.forEach((t) => window.addEventListener(t, unlockAudio, true));
   function playFlip(){
     if (!soundOn || !actx) return;
     const now = performance.now(); if (now - lastSound < 120) return; lastSound = now;
@@ -654,13 +675,35 @@
   }
 
   /* ---------- 8. 넘기기 조작 ---------- */
-  $('prevBtn').addEventListener('click', () => flip.flipPrev());
-  $('nextBtn').addEventListener('click', () => flip.flipNext());
+  // 일반 이북처럼: 화면 오른쪽을 톡 = 다음 쪽, 왼쪽을 톡 = 앞 쪽. 옆으로 밀어도 넘어간다.
+  // 넘기는 중에 또 누르면 하던 넘김을 바로 끝내고 다음 넘김을 시작한다(빨리 넘기기).
+  function next(){ if (flip) flip.flipNext('bottom'); }
+  function prev(){ if (flip) flip.flipPrev('bottom'); }
+  $('prevBtn').addEventListener('click', prev);
+  $('nextBtn').addEventListener('click', next);
+
+  let press = null;
+  $('stage').addEventListener('pointerdown', (e) => {
+    press = null;
+    if (!e.isPrimary || e.button > 0 || e.target.closest('button')) return;
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+  });
+  $('stage').addEventListener('pointerup', (e) => {
+    const p = press; press = null;
+    if (!p || e.pointerId !== p.id || !flip || panel.classList.contains('open')) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy) * 1.2){ dx < 0 ? next() : prev(); return; }   // 밀기
+    if (Math.abs(dx) > 14 || Math.abs(dy) > 14 || performance.now() - p.t > 800) return;               // 톡이 아님
+    if (currentIndex() === 0) next();                                   // 덮인 표지는 어디를 눌러도 펼친다
+    else if (e.clientX < window.innerWidth / 2) prev(); else next();
+  });
+  $('stage').addEventListener('pointercancel', () => { press = null; });
+
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape'){ closePanel(); return; }
     if (panel.classList.contains('open')) return;
-    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' '){ e.preventDefault(); flip.flipNext(); }
-    if (e.key === 'ArrowLeft' || e.key === 'PageUp'){ e.preventDefault(); flip.flipPrev(); }
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' '){ e.preventDefault(); next(); }
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp'){ e.preventDefault(); prev(); }
     if (e.key === 'Home') goTo(0);
     if (e.key === 'End') goTo(flip.getPageCount() - 1);
   });
@@ -701,22 +744,28 @@
     $('counter').classList.add('show');
     const hint = $('hint');
     hint.classList.add('show');
-    setTimeout(() => { hint.style.opacity = '0'; }, 3800);
+    setTimeout(() => { hint.style.opacity = '0'; }, 5000);
   }
 
+  function closeIntro(){
+    const intro = $('intro');
+    if (getComputedStyle(intro).display === 'none') return;
+    intro.classList.add('out');
+    setTimeout(() => { intro.style.display = 'none'; }, 950);
+  }
   function playIntro(text, done){
     const intro = $('intro');
     let finished = false;
     const finish = () => {
       if (finished) return; finished = true;
-      intro.classList.add('out');
-      setTimeout(() => { intro.classList.remove('show', 'out'); intro.style.display = 'none'; }, 900);
+      closeIntro();
       done();
     };
-    intro.textContent = text;
-    requestAnimationFrame(() => intro.classList.add('show'));
+    $('introText').textContent = text;
+    intro.style.display = 'flex';
+    requestAnimationFrame(() => requestAnimationFrame(() => intro.classList.add('show')));
     intro.addEventListener('click', finish);
-    setTimeout(finish, 3400);
+    setTimeout(finish, 3800);
   }
 
   async function start(){
@@ -743,6 +792,7 @@
       store.set('seenIntro', true);
       playIntro(dedi.text, () => setTimeout(reveal, 300));
     } else {
+      closeIntro();
       reveal();
     }
   }
