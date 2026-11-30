@@ -73,15 +73,21 @@
   .title.show{ opacity:1; transform:translateX(-50%) translateY(0); }
   .title .amp{ font-family:'Cormorant Garamond', serif; font-style:italic; font-size:14px; margin:0 8px; color:rgba(255,200,130,0.75); }
 
-  .menu-btn{
+  .menu-btn, .music-btn{
     position:absolute; top:6px; right:8px; z-index:7;
     width:40px; height:40px; border-radius:50%;
     display:flex; align-items:center; justify-content:center;
     color:var(--ink-dim); opacity:0; transition:opacity 1.2s ease .6s, color .2s ease, background .2s ease;
   }
-  .menu-btn.show{ opacity:1; }
-  .menu-btn:hover{ color:var(--ink); background:rgba(255,255,255,0.06); }
-  .menu-btn svg{ width:18px; height:18px; }
+  .menu-btn.show, .music-btn.show{ opacity:1; }
+  /* 휴대폰은 누른 뒤에도 hover가 남아 회색 동그라미가 붙어 있으므로, 마우스 화면에서만 */
+  @media (hover:hover){ .menu-btn:hover, .music-btn:hover{ color:var(--ink); background:rgba(255,255,255,0.06); } }
+  .menu-btn svg, .music-btn svg{ width:18px; height:18px; }
+  /* 배경음악 켜고 끄기: 왼쪽 위 음표. 켜짐은 호박색, 꺼짐은 흐린 음표에 빗금 */
+  .music-btn{ right:auto; left:8px; }
+  .music-btn.on, .music-btn.on:hover{ color:rgba(255,200,130,0.85); }
+  .music-btn .slash{ display:none; }
+  .music-btn:not(.on) .slash{ display:inline; }
 
   /* 책 */
   .book-area{
@@ -292,6 +298,9 @@
 
 <div class="stage" id="stage">
   <div class="title" id="title">좋은 예감<span class="amp">&amp;</span>어떤 밤</div>
+  <button class="music-btn" id="musicFab" aria-label="배경음악 끄기" aria-pressed="true" title="배경음악">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><path class="slash" d="M3 3l18 18"/></svg>
+  </button>
   <button class="menu-btn" id="menuBtn" aria-label="목차와 설정" aria-expanded="false">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h9"/></svg>
   </button>
@@ -797,7 +806,7 @@
     return z;
   }
   const bgm = (() => {
-    let decks = null, want = null, timer = null;
+    let decks = null, want = null, timer = null, bornAt = 0;
     const mem = {};                                    // 구간별로 듣던 곡·위치
     const ease = (p) => 0.5 - 0.5 * Math.cos(Math.PI * p);
     const clock = (d) => (d.g ? actx.currentTime : performance.now() / 1000);
@@ -902,10 +911,11 @@
     }
     return {
       ready: () => !!decks,
+      age: () => (decks ? performance.now() - bornAt : Infinity),
       // 사람이 화면을 건드린 바로 그 순간에 불러야 한다
       unlock(){
         if (decks || !musicOn || !MUSIC.length || want === null) return;
-        decks = [mkDeck(), mkDeck()];
+        decks = [mkDeck(), mkDeck()]; bornAt = performance.now();
         try{ if (navigator.audioSession) navigator.audioSession.type = 'playback'; }catch(e){} // 아이폰 무음 스위치와 상관없이
         clearTimeout(timer);
         apply();
@@ -937,13 +947,25 @@
       state: () => ({ want, decks: (decks || []).map((d) => ({ zone:d.zone, k:d.k, src:d.el.currentSrc.replace(/^.*\//, ''), paused:d.el.paused, t:+d.el.currentTime.toFixed(2), level:+level(d).toFixed(3), leaving:!!d.bye, webaudio:!!d.g })) }),
     };
   })();
-  function syncMusic(){ const b = $('musicBtn'); b.textContent = musicOn ? '켜짐' : '꺼짐'; b.classList.toggle('on', musicOn); }
-  $('musicBtn').addEventListener('click', () => {
+  function syncMusic(){
+    const b = $('musicBtn'), f = $('musicFab');
+    b.textContent = musicOn ? '켜짐' : '꺼짐'; b.classList.toggle('on', musicOn);
+    f.classList.toggle('on', musicOn);
+    f.setAttribute('aria-pressed', String(musicOn));
+    f.setAttribute('aria-label', musicOn ? '배경음악 끄기' : '배경음악 켜기');
+  }
+  function toggleMusic(){
     musicOn = !musicOn; store.set('music', musicOn); syncMusic();
     if (musicOn) unlockAudio();                        // 이 누름이 곧 소리를 허락하는 순간
     bgm.apply();
+  }
+  $('musicBtn').addEventListener('click', toggleMusic);
+  $('musicFab').addEventListener('click', () => {
+    // 아직 음악이 안 나오던 중(화면을 처음 누른 게 이 버튼)이면, 이 누름으로 음악이 막 시작됐으니 끄지 않는다
+    if (musicOn && bgm.age() < 1000) return;
+    toggleMusic();
   });
-  if (!MUSIC.length) $('musicRow').style.display = 'none';
+  if (!MUSIC.length){ $('musicRow').style.display = 'none'; $('musicFab').style.display = 'none'; }
   syncMusic();
   UNLOCK.forEach((t) => window.addEventListener(t, () => bgm.nudge(), true));
   document.addEventListener('visibilitychange', () => {
@@ -1022,6 +1044,7 @@
   function reveal(){
     $('title').classList.add('show');
     $('menuBtn').classList.add('show');
+    $('musicFab').classList.add('show');
     $('bookArea').classList.add('show');
     $('counter').classList.add('show');
     const hint = $('hint');
