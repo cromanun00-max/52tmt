@@ -25,10 +25,10 @@
   주의: 원고 안에 ` (백틱) 기호는 쓰지 마세요.
 */
 window.BOOK_SOURCE = `
-[[표지 images/cover.jpg?v=2]]
+[[표지 images/cover.jpg]]
 [[헌사 나의 부드럽고 강한 언덕에게]]
 [[이미지 images/colophon.jpg]]
-[[이미지 images/title.jpg?v=2]]
+[[이미지 images/title.jpg]]
 
 # 좋은 예감
 [[음악 music/01.m4a music/02.m4a]]
