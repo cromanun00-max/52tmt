@@ -21,7 +21,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" rel="stylesheet">
 <link rel="preload" href="fonts/maruburi-regular.woff2" as="font" type="font/woff2" crossorigin>
 <script src="vendor/page-flip.browser.js?v=3"></script>
-<script src="story.js?v=10"></script>
+<script src="story.js?v=11"></script>
 <script>
   // 오늘이 기념일(원고 맨 아래 BOOK_DAYS)이면 그날 문장, 아니면 null
   window.specialToday = function (now) {
@@ -30,7 +30,8 @@
     var today = Date.UTC(y, m - 1, d), list = window.BOOK_DAYS || [];
     for (var i = 0; i < list.length; i++) {
       var r = list[i], p = String(r[0]).split('-').map(Number), n = 0, ev = /^(\d+)일마다$/.exec(r[1]);
-      if (r[1] === '매년' && m === p[1] && d === p[2]) n = y - p[0];
+      if (p.length === 2) p.unshift(0);                                   // '08-22'처럼 연도가 없으면 해마다(생일 등)
+      if (r[1] === '매년' && m === p[1] && d === p[2]) n = p[0] ? y - p[0] : 1;
       else if (ev) {
         var days = Math.round((today - Date.UTC(p[0], p[1] - 1, p[2])) / 864e5) + 1;   // 기준 날짜가 1일
         if (days > 1 && days % +ev[1] === 0) n = days;
