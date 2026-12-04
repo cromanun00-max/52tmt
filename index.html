@@ -646,7 +646,7 @@
   /* ---------- 4. 책 만들기 ---------- */
   let L = null, book = null, flip = null;
   const REDUCE = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let answerSeen = false, answerTimer = 0;
+  let answerSeen = false, answerTimer = 0, answerRun = null;
 
   function build(layout, at){
     if (flip){
@@ -719,7 +719,9 @@
     bgm.want(zoneAt(i));
     if (!answerSeen){                                  // 청혼 대답 쪽에 닿았으면(넘김이 끝난 뒤) 써지기 시작
       const pg = (L.spread && i > 0 ? [i, i + 1] : [i]).map((k) => book.pages[k]).find((p) => p && p.face);
-      if (pg && settled){ clearTimeout(answerTimer); answerTimer = setTimeout(() => revealAnswer(pg), 60); }
+      if (answerRun && answerRun.pg !== pg) stopAnswer();   // 다 써지기 전에 넘기면 되감아 두고, 돌아오면 다시 써진다
+      if (!pg) clearTimeout(answerTimer);
+      else if (settled && !answerRun){ clearTimeout(answerTimer); answerTimer = setTimeout(() => revealAnswer(pg), 60); }
     }
     if (i !== lastIdx){          // 사람이 실제로 넘겼을 때만 위치 저장
       lastIdx = i;
@@ -730,8 +732,9 @@
   }
 
   /* ---------- 4-2. 청혼 대답 연출 ---------- */
-  // 손글씨 대답은 바로 보이지 않는다. 그 쪽에 닿으면 질문을 읽을 만큼 숨을 고른 뒤, 한 줄씩 왼쪽부터 써지듯 드러난다.
-  // 글씨 줄의 위치는 그림을 직접 읽어 찾는다(그림을 바꿔도 맞게). 한 번 드러나면 그 뒤로는 바로 보인다.
+  // 손글씨 대답은 바로 보이지 않는다. 그 쪽에 닿으면 곧바로, 한 줄씩 왼쪽부터 써지듯 드러난다(모두 2초 남짓).
+  // 빈 쪽으로 오래 두면 그냥 넘겨 버리기 쉬워서 짧게 잡았다. 다 써지기 전에 넘기면 되감았다가 돌아올 때 다시 써진다.
+  // 글씨 줄의 위치는 그림을 직접 읽어 찾는다(그림을 바꿔도 맞게). 끝까지 한 번 드러나면 그 뒤로는 바로 보인다.
   function inkLines(img){
     try{
       const W = 300, H = Math.max(1, Math.round(W * img.naturalHeight / img.naturalWidth));
@@ -753,19 +756,39 @@
       return out.length && out.length <= 12 ? { lines: out, paper } : null;
     }catch(e){ return null; }                          // 그림을 못 읽으면(파일로 직접 열 때 등) 그냥 천천히 나타나게
   }
+  function stopAnswer(){
+    const r = answerRun; answerRun = null;
+    if (!r) return;
+    clearTimeout(r.timer);
+    r.anims.forEach((a) => a.cancel());
+    r.pg.el.querySelectorAll('.ink-cover').forEach((c) => c.remove());
+    r.pg.face.classList.remove('fade'); r.pg.face.classList.add('veil');
+  }
   function revealAnswer(pg){
-    if (answerSeen || !book || !book.pages.includes(pg)) return;
-    answerSeen = true;
+    if (answerSeen || answerRun || !book || !book.pages.includes(pg)) return;
     const img = pg.face;
-    if (!img.classList.contains('veil')) return;
-    const fallback = () => { img.classList.add('fade'); requestAnimationFrame(() => img.classList.remove('veil')); };
-    const run = () => {
+    if (!img.classList.contains('veil')){ answerSeen = true; return; }
+    const run = answerRun = { pg, anims: [], timer: 0 };
+    const finish = (ms) => {
+      run.timer = setTimeout(() => {
+        if (answerRun !== run) return;
+        answerRun = null; answerSeen = true;
+        pg.el.querySelectorAll('.ink-cover').forEach((c) => c.remove());
+      }, ms);
+    };
+    const fallback = () => {
+      if (answerRun !== run) return;
+      img.classList.add('fade'); requestAnimationFrame(() => img.classList.remove('veil'));
+      finish(1900);
+    };
+    const go = () => {
+      if (answerRun !== run) return;
       const ink = inkLines(img);
       if (!ink){ fallback(); return; }
       const s = Math.min(L.pw / img.naturalWidth, L.ph / img.naturalHeight);        // object-fit:contain 상자
       const iw = img.naturalWidth * s, ih = img.naturalHeight * s, ix = (L.pw - iw) / 2, iy = (L.ph - ih) / 2;
       const rgb = ink.paper.join(','), EDGE = Math.max(10, iw * 0.035);
-      let t = 1100;                                    // 질문을 읽고 숨 한 번
+      let t = L.spread ? 600 : 250;                    // 한 장씩 볼 땐 바로, 펼침면은 옆 쪽 질문에 눈이 갈 틈만
       ink.lines.forEach((ln) => {
         const top = iy + ln.t * ih, h = (ln.b - ln.t) * ih, left = ix + ln.l * iw, w = (ln.r - ln.l) * iw;
         const cv = document.createElement('div');
@@ -773,16 +796,16 @@
         cv.style.cssText = 'top:' + top + 'px;height:' + h + 'px;left:' + (left - EDGE) + 'px;width:' + (w + EDGE * 2) + 'px;' +
           'background:linear-gradient(to right, rgba(' + rgb + ',0), rgb(' + rgb + ') ' + EDGE + 'px)';
         pg.el.appendChild(cv);
-        const dur = clamp(w / iw * 3400, 900, 2400);  // 긴 줄은 조금 더 천천히
-        cv.animate([{ transform:'translateX(0)' }, { transform:'translateX(' + (w + EDGE) + 'px)' }],
-          { duration:dur, delay:t, easing:'cubic-bezier(.4,.1,.6,.95)', fill:'forwards' });
-        t += dur + 420;
+        const dur = clamp(w / iw * 2000, 500, 1200);  // 긴 줄은 조금 더 천천히
+        run.anims.push(cv.animate([{ transform:'translateX(0)' }, { transform:'translateX(' + (w + EDGE) + 'px)' }],
+          { duration:dur, delay:t, easing:'cubic-bezier(.4,.1,.6,.95)', fill:'forwards' }));
+        t += dur + 150;
       });
       img.classList.remove('veil');                    // 덮개를 먼저 깔았으니 글씨는 아직 안 보인다
-      setTimeout(() => pg.el.querySelectorAll('.ink-cover').forEach((c) => c.remove()), t + 300);
+      finish(t + 150);
     };
-    if (img.complete && img.naturalWidth) run();
-    else { img.addEventListener('load', run, { once:true }); img.addEventListener('error', fallback, { once:true }); }
+    if (img.complete && img.naturalWidth) go();
+    else { img.addEventListener('load', go, { once:true }); img.addEventListener('error', fallback, { once:true }); }
   }
 
   /* ---------- 5. 차례 ---------- */
